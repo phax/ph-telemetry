@@ -38,7 +38,7 @@ The split is deliberate: libraries that just want to emit telemetry depend on `p
 ### Key Classes
 
 - **`Telemetry`** (`ph-telemetry`) — static facade for tracing. Resolves `ITelemetryTracerSPI` lazily via `ServiceLoader`; falls back to a no-op tracer if none is registered. Use `Telemetry.withSpan(...)` / `Telemetry.withSpanVoid(...)` to automatically record exceptions and ensure the span is closed. For bodies that declare a checked exception, use `withSpanThrowing(...)` / `withSpanVoidThrowing(...)` — they take `IThrowingSpanFunction<T, E>` / `IThrowingSpanConsumer<E>`, catch `Throwable` (defensively guarding `recordException`), and re-throw `E` without wrapping.
-- **`TelemetryMetrics`** (`ph-telemetry`) — static facade for metrics (counters, up-down counters, histograms, observable gauges). Same SPI pattern as `Telemetry`.
+- **`TelemetryMetrics`** (`ph-telemetry`) — static facade for metrics (counters, up-down counters, histograms, observable gauges). Same SPI pattern as `Telemetry`. A gauge takes either a `LongSupplier` (`gauge`, one value) or a `Consumer <ITelemetryGaugeMeasurement>` (`gaugeWithCallback`, one value per attribute set). `ITelemetryMeterSPI.createGaugeWithCallback` is a `default` method returning a no-op gauge, so every SPI implementation of this project must override it.
 - **`ITelemetrySpan`**, **`ETelemetrySpanKind`**, **`TelemetryAttributes`** — the per-call abstractions. `TelemetryAttributes` is immutable and exposed via a typed visitor (`IVisitor`) so SPI implementations dispatch values without `instanceof` checks.
 - **`ITelemetryTracerSPI`** / **`ITelemetryMeterSPI`** — the SPIs that backends implement; ServiceLoader-discovered, one wins.
 - **`OtelTelemetryTracerSPI`** / **`OtelTelemetryMeterSPI`** (`ph-telemetry-otel`) — subclassable base classes for the OpenTelemetry binding. Concrete subclasses pass `(scopeName, scopeVersion)` to `super(...)` and are registered via `META-INF/services` in the consuming project.
@@ -56,7 +56,7 @@ The split is deliberate: libraries that just want to emit telemetry depend on `p
 
 - JUnit 4 throughout.
 - All tests in `ph-telemetry` use `install (null)` in `@After` to reset SPI state between tests — no global leakage.
-- The OpenTelemetry binding has no unit tests in `ph-telemetry-otel`: it's a thin pass-through to the OTel API, exercised in downstream consumers. If you add tests here, prefer `opentelemetry-sdk-testing` over mocking.
+- The OpenTelemetry binding is a thin pass-through to the OTel API and is mostly exercised in downstream consumers. `OtelTelemetryMeterSPITest` covers the meter resolution (with the hand-written `MockOpenTelemetry`) and the callback gauge (with `InMemoryMetricReader` from `opentelemetry-sdk-testing`, a test-scoped dependency). Prefer `opentelemetry-sdk-testing` over mocking for new tests.
 - The JFR binding *is* tested end-to-end: the tests start a real `jdk.jfr.Recording`, dump it to a temp file and read the events back via `RecordingFile.readAllEvents(...)` (`JfrTestHelper`). Enable the event types by name from `CJfrTelemetry` before starting, and use `.with("period", "endChunk")` on the periodic types so they fire exactly once, at recording stop — no sleeping.
 
 ## Things to know before changing the API surface

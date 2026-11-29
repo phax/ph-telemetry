@@ -108,6 +108,7 @@ public final class JfrTelemetryMeterSPITest
     final RecordedEvent aGaugeEvent = JfrTestHelper.findNamed (aEvents, CJfrTelemetry.EVENT_GAUGE, "test.gauge");
     assertNotNull (aGaugeEvent);
     assertEquals (7, aGaugeEvent.getLong ("value"));
+    assertEquals ("", aGaugeEvent.getString ("attributes"));
 
     aGauge.close ();
   }
@@ -120,6 +121,49 @@ public final class JfrTelemetryMeterSPITest
     assertSame (aFirst, m_aMeter.createCounter ("cached", "Desc", "{x}"));
     // A different description is a different instrument
     assertTrue (aFirst != m_aMeter.createCounter ("cached", "Other", "{x}"));
+  }
+
+  @Test
+  public void testGaugeWithCallback () throws Exception
+  {
+    m_aMeter = new JfrTelemetryMeterSPI ();
+
+    final List <RecordedEvent> aEvents;
+    try (final Recording aRecording = new Recording ())
+    {
+      aRecording.enable (CJfrTelemetry.EVENT_GAUGE).with ("period", "endChunk");
+      aRecording.start ();
+
+      @SuppressWarnings ("resource")
+      final ITelemetryGauge aGauge = m_aMeter.createGaugeWithCallback ("test.cbgauge", "A gauge", "{x}", m -> {
+        m.record (3, TelemetryAttributes.builder ().put ("source", "a").build ());
+        m.record (4, TelemetryAttributes.builder ().put ("source", "b").build ());
+      });
+      assertNotNull (aGauge);
+
+      aEvents = JfrTestHelper.stopAndReadEvents (aRecording);
+    }
+
+    final List <RecordedEvent> aGaugeEvents = aEvents.stream ()
+                                                     .filter (x -> x.getEventType ()
+                                                                    .getName ()
+                                                                    .equals (CJfrTelemetry.EVENT_GAUGE) &&
+                                                                   "test.cbgauge".equals (x.getString ("name")))
+                                                     .toList ();
+    assertEquals (2, aGaugeEvents.size ());
+    final RecordedEvent aEventA = aGaugeEvents.stream ()
+                                              .filter (x -> "source=a".equals (x.getString ("attributes")))
+                                              .findFirst ()
+                                              .orElse (null);
+    assertNotNull (aEventA);
+    assertEquals (3, aEventA.getLong ("value"));
+    assertEquals ("{x}", aEventA.getString ("unit"));
+    final RecordedEvent aEventB = aGaugeEvents.stream ()
+                                              .filter (x -> "source=b".equals (x.getString ("attributes")))
+                                              .findFirst ()
+                                              .orElse (null);
+    assertNotNull (aEventB);
+    assertEquals (4, aEventB.getLong ("value"));
   }
 
   @Test

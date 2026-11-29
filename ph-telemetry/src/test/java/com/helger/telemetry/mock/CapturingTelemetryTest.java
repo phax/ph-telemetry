@@ -29,6 +29,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.helger.collection.commons.ICommonsList;
 import com.helger.telemetry.ETelemetrySpanKind;
 import com.helger.telemetry.ITelemetryCounter;
 import com.helger.telemetry.ITelemetryGauge;
@@ -38,6 +39,7 @@ import com.helger.telemetry.ITelemetryUpDownCounter;
 import com.helger.telemetry.Telemetry;
 import com.helger.telemetry.TelemetryAttributes;
 import com.helger.telemetry.TelemetryMetrics;
+import com.helger.telemetry.mock.CapturingTelemetry.CapturedCallbackGauge;
 import com.helger.telemetry.mock.CapturingTelemetry.CapturedEvent;
 import com.helger.telemetry.mock.CapturingTelemetry.CapturedGauge;
 import com.helger.telemetry.mock.CapturingTelemetry.CapturedMeasurement;
@@ -211,6 +213,40 @@ public final class CapturingTelemetryTest
     assertNotNull (aCaptured.getSupplier ());
     assertEquals (0, m_aTelemetry.getGaugeValue ("unknown"));
     assertNull (m_aTelemetry.getGauge ("unknown"));
+  }
+
+  @Test
+  public void testGaugeWithCallback ()
+  {
+    final AtomicLong aValue = new AtomicLong (12);
+    try (final ITelemetryGauge aGauge = TelemetryMetrics.gaugeWithCallback ("test.cbgauge", null, null, m -> {
+      m.record (aValue.get (), TelemetryAttributes.builder ().put ("source", "a").build ());
+      m.record (5);
+    }))
+    {
+      assertNotNull (aGauge);
+      ICommonsList <CapturedMeasurement> aValues = m_aTelemetry.getCallbackGaugeValues ("test.cbgauge");
+      assertEquals (2, aValues.size ());
+      assertEquals ("test.cbgauge", aValues.get (0).getInstrumentName ());
+      assertEquals (12, aValues.get (0).getValueAsLong ());
+      assertEquals ("a", aValues.get (0).getAttribute ("source"));
+      assertEquals (5, aValues.get (1).getValueAsLong ());
+      assertTrue (aValues.get (1).getAttributes ().isEmpty ());
+
+      aValue.set (34);
+      aValues = m_aTelemetry.getCallbackGaugeValues ("test.cbgauge");
+      assertEquals (34, aValues.get (0).getValueAsLong ());
+    }
+
+    final CapturedCallbackGauge aCaptured = m_aTelemetry.getCallbackGauge ("test.cbgauge");
+    assertNotNull (aCaptured);
+    assertEquals ("test.cbgauge", aCaptured.getName ());
+    assertTrue (aCaptured.isClosed ());
+    assertNotNull (aCaptured.getCallback ());
+    // Separate from the gauges with a supplier
+    assertNull (m_aTelemetry.getGauge ("test.cbgauge"));
+    assertTrue (m_aTelemetry.getCallbackGaugeValues ("unknown").isEmpty ());
+    assertNull (m_aTelemetry.getCallbackGauge ("unknown"));
   }
 
   @Test

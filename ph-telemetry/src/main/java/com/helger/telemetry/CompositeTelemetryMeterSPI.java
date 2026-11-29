@@ -17,6 +17,7 @@
 package com.helger.telemetry;
 
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.jspecify.annotations.NonNull;
@@ -35,10 +36,11 @@ import com.helger.base.enforce.ValueEnforcer;
  * Every factory method creates one instrument per delegate and returns a fan-out instrument that
  * forwards each recording to all of them, in the order the delegates were passed in.
  * <p>
- * Note on {@link #createGauge(String, String, String, LongSupplier)}: the same {@link LongSupplier}
- * is handed to every delegate, so it is polled once per delegate and at each delegate's own
- * cadence. The supplier must be cheap and thread-safe anyway (that is the general SPI contract),
- * but with N delegates it is invoked N times as often.
+ * Note on {@link #createGauge(String, String, String, LongSupplier)} and
+ * {@link #createGaugeWithCallback(String, String, String, Consumer)}: the same supplier or callback
+ * is handed to every delegate, so it is invoked once per delegate and at each delegate's own
+ * cadence. It must be cheap and thread-safe anyway (that is the general SPI contract), but with N
+ * delegates it is invoked N times as often.
  * <p>
  * No exception handling is performed: a delegate that throws aborts the fan-out and propagates to
  * the caller.
@@ -130,6 +132,19 @@ public class CompositeTelemetryMeterSPI implements ITelemetryMeterSPI
     final ITelemetryGauge [] aInstruments = new ITelemetryGauge [nCount];
     for (int i = 0; i < nCount; ++i)
       aInstruments[i] = m_aDelegates[i].createGauge (sName, sDescription, sUnit, aSupplier);
+    return new CompositeGauge (aInstruments);
+  }
+
+  @NonNull
+  public ITelemetryGauge createGaugeWithCallback (@NonNull final String sName,
+                                                  @Nullable final String sDescription,
+                                                  @Nullable final String sUnit,
+                                                  @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
+  {
+    final int nCount = m_aDelegates.length;
+    final ITelemetryGauge [] aInstruments = new ITelemetryGauge [nCount];
+    for (int i = 0; i < nCount; ++i)
+      aInstruments[i] = m_aDelegates[i].createGaugeWithCallback (sName, sDescription, sUnit, aCallback);
     return new CompositeGauge (aInstruments);
   }
 

@@ -17,19 +17,20 @@
 package com.helger.telemetry.jfr;
 
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.LongSupplier;
+import java.util.function.Consumer;
 
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import com.helger.annotation.concurrent.ThreadSafe;
 import com.helger.telemetry.ITelemetryGauge;
+import com.helger.telemetry.ITelemetryGaugeMeasurement;
 
 /**
- * {@link ITelemetryGauge} whose supplier is polled by the periodic hook of
- * {@link JfrTelemetryMeterSPI} and emitted as a {@code com.helger.telemetry.Gauge} JFR event.
- * {@link #close()} unregisters the gauge from the meter, after which the supplier is no longer
- * invoked.
+ * {@link ITelemetryGauge} whose callback is invoked by the periodic hook of
+ * {@link JfrTelemetryMeterSPI}. Every value the callback records is emitted as one
+ * {@code com.helger.telemetry.Gauge} JFR event. {@link #close()} unregisters the gauge from the
+ * meter, after which the callback is no longer invoked.
  *
  * @author Philip Helger
  */
@@ -39,30 +40,31 @@ final class JfrTelemetryGauge implements ITelemetryGauge
   private final JfrTelemetryMeterSPI m_aMeter;
   private final String m_sName;
   private final String m_sUnit;
-  private final LongSupplier m_aSupplier;
+  private final Consumer <ITelemetryGaugeMeasurement> m_aCallback;
   private final AtomicBoolean m_aClosed = new AtomicBoolean (false);
 
   JfrTelemetryGauge (@NonNull final JfrTelemetryMeterSPI aMeter,
                      @NonNull final String sName,
                      @Nullable final String sUnit,
-                     @NonNull final LongSupplier aSupplier)
+                     @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
   {
     m_aMeter = aMeter;
     m_sName = sName;
     m_sUnit = sUnit;
-    m_aSupplier = aSupplier;
+    m_aCallback = aCallback;
   }
 
   void commitSnapshot ()
   {
     if (!m_aClosed.get ())
-    {
-      final JfrGaugeEvent aEvent = new JfrGaugeEvent ();
-      aEvent.m_sName = m_sName;
-      aEvent.m_sUnit = m_sUnit;
-      aEvent.m_nValue = m_aSupplier.getAsLong ();
-      aEvent.commit ();
-    }
+      m_aCallback.accept ( (nValue, aAttributes) -> {
+        final JfrGaugeEvent aEvent = new JfrGaugeEvent ();
+        aEvent.m_sName = m_sName;
+        aEvent.m_sUnit = m_sUnit;
+        aEvent.m_sAttributes = JfrAttributesConverter.toFlatString (aAttributes);
+        aEvent.m_nValue = nValue;
+        aEvent.commit ();
+      });
   }
 
   public void close ()

@@ -47,6 +47,10 @@ final class JfrGaugeEvent extends Event
   @Name ("unit")
   String m_sUnit;
 
+  @Label ("Attributes")
+  @Name ("attributes")
+  String m_sAttributes;
+
   @Label ("Value")
   @Name ("value")
   long m_nValue;

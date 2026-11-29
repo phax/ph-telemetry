@@ -127,6 +127,22 @@ MyMetrics.REQUESTS_RECEIVED.add (1,
     TelemetryAttributes.builder ().put ("route", sRoute).build ());
 ```
 
+An observable gauge reports a value whenever the backend observes it. `TelemetryMetrics.gauge (...)` takes a `LongSupplier` for a single value.
+To report several values with different attributes per observation, use `TelemetryMetrics.gaugeWithCallback (...)` (since v1.1.3) - the callback records one value per attribute set:
+
+```java
+public static final ITelemetryGauge REGISTRY_SIZE = TelemetryMetrics.gaugeWithCallback (
+    "myapp.registry.size",
+    "Number of registry entries",
+    "{entry}",
+    aMeasurement -> {
+      aMeasurement.record (Registry.getBuiltinCount (),
+                           TelemetryAttributes.builder ().put ("source", "builtin").build ());
+      aMeasurement.record (Registry.getExternalCount (),
+                           TelemetryAttributes.builder ().put ("source", "external").build ());
+    });
+```
+
 ## Wiring OpenTelemetry
 
 In your application module, subclass each binding with a no-arg constructor that supplies your instrumentation scope:
@@ -184,7 +200,7 @@ These event types are emitted, all of them in the JFR categories `ph-telemetry /
 | `com.helger.telemetry.SpanException` | instant | `recordException (...)`: exception class + message, with a JFR stack trace |
 | `com.helger.telemetry.Counter` | periodic | running total per counter and attribute set |
 | `com.helger.telemetry.UpDownCounter` | periodic | current value per up-down counter and attribute set |
-| `com.helger.telemetry.Gauge` | periodic | one sample per gauge |
+| `com.helger.telemetry.Gauge` | periodic | one sample per gauge and recorded attribute set |
 | `com.helger.telemetry.Histogram` | instant | one event per recorded value — the most volume-intensive type |
 
 The three periodic types default to a period of one second. Everything — period, threshold, stack traces, enablement — is configurable per recording:
@@ -269,16 +285,28 @@ Tests can install a custom recording SPI without needing an SDK:
 
 # News and noteworthy
 
+v1.1.3 - 2026-11-29
+* Added `TelemetryMetrics.gaugeWithCallback (...)` and `ITelemetryMeterSPI.createGaugeWithCallback (...)` for observable gauges that record several values with different attributes per observation, via the new `ITelemetryGaugeMeasurement`.
+  The SPI method is a `default` method returning a no-op gauge, so existing SPI implementations stay source compatible; all implementations of this project override it (no-op, `CompositeTelemetryMeterSPI`, `OtelTelemetryMeterSPI`, `JfrTelemetryMeterSPI` and `CapturingTelemetry`).
+* The JFR event `com.helger.telemetry.Gauge` has the new field `attributes`, in the same format as the counter events.
+* Added `CapturingTelemetry.getCallbackGauge (String)` and `getCallbackGaugeValues (String)` to inspect gauges with a callback.
+
 v1.1.2 - 2026-11-13
-* New module `ph-telemetry-bom` - a dedicated Bill of Materials with the managed versions of `ph-telemetry`, `ph-telemetry-otel` and `ph-telemetry-jfr`. Import it instead of `ph-telemetry-parent-pom`, which also carries the build configuration of this project.
+* New module `ph-telemetry-bom` - a dedicated Bill of Materials with the managed versions of `ph-telemetry`, `ph-telemetry-otel` and `ph-telemetry-jfr`.
+  Import it instead of `ph-telemetry-parent-pom`, which also carries the build configuration of this project.
 
 v1.1.1 - 2026-09-24
 * **`ph-telemetry-otel` no longer claims the global `OpenTelemetry` slot, and no longer keeps a no-op tracer or meter forever.**
-  `OtelTelemetryTracerSPI` and `OtelTelemetryMeterSPI` resolved their tracer / meter via `GlobalOpenTelemetry.get ()`, which is not a read: on an unset global it *registers* the official no-op instance itself, and every later `GlobalOpenTelemetry.set (...)` then fails with `IllegalStateException: GlobalOpenTelemetry.set has already been called`. So a single span taken before the application had bootstrapped its SDK broke that bootstrap - in one reported case a Flyway migration wrapped in a span by `ph-db-flyway` took down the whole application startup ([phoss-ap#102](https://github.com/phax/phoss-ap/issues/102)).
+  `OtelTelemetryTracerSPI` and `OtelTelemetryMeterSPI` resolved their tracer / meter via `GlobalOpenTelemetry.get ()`, which is not a read: on an unset global it *registers* the official no-op instance itself, and every later `GlobalOpenTelemetry.set (...)` then fails with `IllegalStateException: GlobalOpenTelemetry.set has already been called`.
+  So a single span taken before the application had bootstrapped its SDK broke that bootstrap - in one reported case a Flyway migration wrapped in a span by `ph-db-flyway` took down the whole application startup ([phoss-ap#102](https://github.com/phax/phoss-ap/issues/102)).
   Both adapters now use **`GlobalOpenTelemetry.getOrNoop ()`**, which is what the OpenTelemetry API documents for instrumentation and has no such side effect, so telemetry taken too early is a harmless no-op instead of a time bomb.
-  In addition, the resolved tracer / meter is only **cached once an instance is really registered** (`GlobalOpenTelemetry.isSet ()`). Before that the no-op is handed out but not remembered, so an SDK installed a moment later takes effect - previously the first early span pinned the no-op for the lifetime of the JVM and all telemetry stayed silently dead. The hot path after the SDK is registered is unchanged: a single volatile read.
+  In addition, the resolved tracer / meter is only **cached once an instance is really registered** (`GlobalOpenTelemetry.isSet ()`).
+  Before that the no-op is handed out but not remembered, so an SDK installed a moment later takes effect - previously the first early span pinned the no-op for the lifetime of the JVM and all telemetry stayed silently dead.
+  The hot path after the SDK is registered is unchanged: a single volatile read.
   Note that instruments (counters, histograms, gauges) created before the SDK was registered keep pointing at the meter they were built from - create them after the bootstrap.
-  **Behaviour change to be aware of:** `GlobalOpenTelemetry.get ()` is also the only thing that honours `-Dotel.java.global-autoconfigure.enabled=true`, the OpenTelemetry option that builds and registers an SDK on the first access. `getOrNoop ()` deliberately does not, so an application that relied on the first span of `ph-telemetry-otel` to trigger that autoconfiguration must now install the SDK itself - which is the supported way anyway. As a side effect the one-time JUL INFO message "AutoConfiguredOpenTelemetrySdk found on classpath but automatic configuration is disabled" is gone, because it is emitted from that same code path.
+  **Behaviour change to be aware of:** `GlobalOpenTelemetry.get ()` is also the only thing that honours `-Dotel.java.global-autoconfigure.enabled=true`, the OpenTelemetry option that builds and registers an SDK on the first access.
+  `getOrNoop ()` deliberately does not, so an application that relied on the first span of `ph-telemetry-otel` to trigger that autoconfiguration must now install the SDK itself - which is the supported way anyway.
+  As a side effect the one-time JUL INFO message "AutoConfiguredOpenTelemetrySdk found on classpath but automatic configuration is disabled" is gone, because it is emitted from that same code path.
 
 v1.1.0 - 2026-09-23
 * New module `ph-telemetry-jfr` with the Java Flight Recorder binding, in the new package `com.helger.telemetry.jfr`.

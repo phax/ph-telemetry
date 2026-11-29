@@ -21,13 +21,23 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Collection;
+
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 import com.helger.telemetry.ITelemetryCounter;
+import com.helger.telemetry.ITelemetryGauge;
+import com.helger.telemetry.TelemetryAttributes;
 
 import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.metrics.SdkMeterProvider;
+import io.opentelemetry.sdk.metrics.data.LongPointData;
+import io.opentelemetry.sdk.metrics.data.MetricData;
+import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader;
 
 /**
  * Test class for class {@link OtelTelemetryMeterSPI}, specifically for how it resolves the meter
@@ -89,5 +99,43 @@ public final class OtelTelemetryMeterSPITest
     // From now on the meter is stable and must not be resolved again
     assertNotNull (aSPI.createHistogram ("later", null, "ms"));
     assertEquals (1, aOtel.getAllMeterScopeNames ().size ());
+  }
+
+  @Test
+  public void testGaugeWithCallback ()
+  {
+    final InMemoryMetricReader aReader = InMemoryMetricReader.create ();
+    try (final OpenTelemetrySdk aSdk = OpenTelemetrySdk.builder ()
+                                                       .setMeterProvider (SdkMeterProvider.builder ()
+                                                                                          .registerMetricReader (aReader)
+                                                                                          .build ())
+                                                       .build ())
+    {
+      GlobalOpenTelemetry.set (aSdk);
+
+      final OtelTelemetryMeterSPI aSPI = new OtelTelemetryMeterSPI (SCOPE_NAME, "1.0");
+      @SuppressWarnings ("resource")
+      final ITelemetryGauge aGauge = aSPI.createGaugeWithCallback ("test.cbgauge", "A gauge", "{x}", m -> {
+        m.record (3, TelemetryAttributes.builder ().put ("source", "a").build ());
+        m.record (4);
+      });
+
+      final MetricData aMetric = aReader.collectAllMetrics ()
+                                        .stream ()
+                                        .filter (x -> "test.cbgauge".equals (x.getName ()))
+                                        .findFirst ()
+                                        .orElse (null);
+      assertNotNull (aMetric);
+      assertEquals ("{x}", aMetric.getUnit ());
+      final Collection <LongPointData> aPoints = aMetric.getLongGaugeData ().getPoints ();
+      assertEquals (2, aPoints.size ());
+      final AttributeKey <String> aKey = AttributeKey.stringKey ("source");
+      assertTrue (aPoints.stream ().anyMatch (x -> x.getValue () == 3 && "a".equals (x.getAttributes ().get (aKey))));
+      assertTrue (aPoints.stream ().anyMatch (x -> x.getValue () == 4 && x.getAttributes ().isEmpty ()));
+
+      // After closing, the callback is no longer invoked
+      aGauge.close ();
+      assertFalse (aReader.collectAllMetrics ().stream ().anyMatch (x -> "test.cbgauge".equals (x.getName ())));
+    }
   }
 }

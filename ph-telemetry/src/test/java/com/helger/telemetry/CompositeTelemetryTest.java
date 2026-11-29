@@ -142,6 +142,32 @@ public final class CompositeTelemetryTest
   }
 
   @Test
+  public void testGaugeWithCallbackFanOut ()
+  {
+    final CapturingTelemetry aFirst = new CapturingTelemetry ();
+    final CapturingTelemetry aSecond = new CapturingTelemetry ();
+    TelemetryMetrics.install (new CompositeTelemetryMeterSPI (aFirst, aSecond));
+
+    final AtomicLong aCalls = new AtomicLong (0);
+    try (final ITelemetryGauge aGauge = TelemetryMetrics.gaugeWithCallback ("g", "Gauge", "1", m -> {
+      aCalls.incrementAndGet ();
+      m.record (7, TelemetryAttributes.builder ().put ("source", "a").build ());
+    }))
+    {
+      for (final CapturingTelemetry aTelemetry : new CapturingTelemetry [] { aFirst, aSecond })
+      {
+        assertEquals (1, aTelemetry.getCallbackGaugeValues ("g").size ());
+        assertEquals (7, aTelemetry.getCallbackGaugeValues ("g").getFirstOrNull ().getValueAsLong ());
+        assertFalse (aTelemetry.getCallbackGauge ("g").isClosed ());
+      }
+      // One gauge per delegate - so the shared callback is invoked once per delegate
+      assertEquals (4, aCalls.get ());
+    }
+    assertTrue (aFirst.getCallbackGauge ("g").isClosed ());
+    assertTrue (aSecond.getCallbackGauge ("g").isClosed ());
+  }
+
+  @Test
   public void testDelegateOrderIsPreserved ()
   {
     final CapturingTelemetry aFirst = new CapturingTelemetry ();

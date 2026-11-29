@@ -16,6 +16,7 @@
  */
 package com.helger.telemetry;
 
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.jspecify.annotations.NonNull;
@@ -105,4 +106,34 @@ public interface ITelemetryMeterSPI
                                @Nullable String sDescription,
                                @Nullable String sUnit,
                                @NonNull LongSupplier aSupplier);
+
+  /**
+   * Create an observable gauge that invokes the given callback at the backend's native cadence. In
+   * contrast to {@link #createGauge(String, String, String, LongSupplier)}, the callback may record
+   * several values per observation, each with its own attributes.
+   * <p>
+   * The default implementation returns a gauge that never invokes the callback, so that existing
+   * implementations of this interface stay source compatible. All implementations of this library
+   * override it.
+   *
+   * @param sName
+   *        The instrument name. Never <code>null</code>.
+   * @param sDescription
+   *        Human-readable description. May be <code>null</code>.
+   * @param sUnit
+   *        Unit of measure. May be <code>null</code>.
+   * @param aCallback
+   *        The callback recording the values. Invoked from a backend thread; must be cheap and
+   *        thread-safe. Never <code>null</code>.
+   * @return The gauge handle — close it to stop observation. Never <code>null</code>.
+   * @since 1.1.3
+   */
+  @NonNull
+  default ITelemetryGauge createGaugeWithCallback (@NonNull final String sName,
+                                                   @Nullable final String sDescription,
+                                                   @Nullable final String sUnit,
+                                                   @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
+  {
+    return TelemetryMetrics.NoOpTelemetryGauge.INSTANCE;
+  }
 }

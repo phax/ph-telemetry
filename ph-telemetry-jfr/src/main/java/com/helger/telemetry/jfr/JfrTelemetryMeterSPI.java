@@ -18,6 +18,7 @@ package com.helger.telemetry.jfr;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.jspecify.annotations.NonNull;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import com.helger.annotation.concurrent.ThreadSafe;
 import com.helger.telemetry.ITelemetryCounter;
 import com.helger.telemetry.ITelemetryGauge;
+import com.helger.telemetry.ITelemetryGaugeMeasurement;
 import com.helger.telemetry.ITelemetryHistogram;
 import com.helger.telemetry.ITelemetryMeterSPI;
 import com.helger.telemetry.ITelemetryUpDownCounter;
@@ -45,8 +47,9 @@ import jdk.jfr.FlightRecorder;
  * <li><b>Histogram</b> — one {@code com.helger.telemetry.Histogram} event per recorded value. In
  * JFR the event is the sample; JDK Mission Control computes the distribution over the recorded
  * population. This is the most volume-intensive event type of the binding.</li>
- * <li><b>Gauge</b> — the natural fit: the supplier is polled by a periodic hook and emitted as a
- * {@code com.helger.telemetry.Gauge} event. {@code close ()} unregisters it.</li>
+ * <li><b>Gauge</b> — the natural fit: the supplier or callback is invoked by a periodic hook and
+ * every recorded value is emitted as one {@code com.helger.telemetry.Gauge} event, with its
+ * attributes. {@code close ()} unregisters it.</li>
  * </ul>
  * The three periodic hooks are registered once per instance, in the constructor. Their default
  * period is {@value CJfrTelemetry#DEFAULT_PERIOD} and can be changed per recording, e.g. via
@@ -194,7 +197,16 @@ public class JfrTelemetryMeterSPI implements ITelemetryMeterSPI
                                       @Nullable final String sUnit,
                                       @NonNull final LongSupplier aSupplier)
   {
-    final JfrTelemetryGauge ret = new JfrTelemetryGauge (this, sName, sUnit, aSupplier);
+    return createGaugeWithCallback (sName, sDescription, sUnit, m -> m.record (aSupplier.getAsLong ()));
+  }
+
+  @NonNull
+  public ITelemetryGauge createGaugeWithCallback (@NonNull final String sName,
+                                                  @Nullable final String sDescription,
+                                                  @Nullable final String sUnit,
+                                                  @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
+  {
+    final JfrTelemetryGauge ret = new JfrTelemetryGauge (this, sName, sUnit, aCallback);
     m_aGauges.add (ret);
     return ret;
   }

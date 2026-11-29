@@ -25,7 +25,9 @@ package com.helger.telemetry;
  * application shutdown). After {@link #close()} the underlying supplier is no longer invoked.
  * <p>
  * Obtain instances via
- * {@link TelemetryMetrics#gauge(String, String, String, java.util.function.LongSupplier)}.
+ * {@link TelemetryMetrics#gauge(String, String, String, java.util.function.LongSupplier)} or, to
+ * record several values with different attributes per observation, via
+ * {@link TelemetryMetrics#gaugeWithCallback(String, String, String, java.util.function.Consumer)}.
  *
  * @author Philip Helger
  */

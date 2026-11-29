@@ -17,6 +17,7 @@
 package com.helger.telemetry.mock;
 
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.jspecify.annotations.NonNull;
@@ -34,6 +35,7 @@ import com.helger.collection.commons.ICommonsOrderedMap;
 import com.helger.telemetry.ETelemetrySpanKind;
 import com.helger.telemetry.ITelemetryCounter;
 import com.helger.telemetry.ITelemetryGauge;
+import com.helger.telemetry.ITelemetryGaugeMeasurement;
 import com.helger.telemetry.ITelemetryHistogram;
 import com.helger.telemetry.ITelemetryMeterSPI;
 import com.helger.telemetry.ITelemetrySpan;
@@ -573,12 +575,92 @@ public final class CapturingTelemetry implements ITelemetryTracerSPI, ITelemetry
     }
   }
 
+  /**
+   * A registration of a gauge with a callback. No backend polls in a unit test, so the callback is
+   * simply retained and can be evaluated on demand via {@link #getAllValues()}.
+   *
+   * @author Philip Helger
+   * @since 1.1.3
+   */
+  @ThreadSafe
+  public static final class CapturedCallbackGauge implements ITelemetryGauge
+  {
+    private final String m_sName;
+    private final Consumer <ITelemetryGaugeMeasurement> m_aCallback;
+    private volatile boolean m_bClosed;
+
+    CapturedCallbackGauge (@NonNull final String sName, @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
+    {
+      m_sName = sName;
+      m_aCallback = aCallback;
+    }
+
+    public void close ()
+    {
+      m_bClosed = true;
+    }
+
+    /**
+     * @return The instrument name. Never <code>null</code>.
+     */
+    @NonNull
+    public String getName ()
+    {
+      return m_sName;
+    }
+
+    /**
+     * @return The callback passed to
+     *         {@link ITelemetryMeterSPI#createGaugeWithCallback(String, String, String, Consumer)}.
+     *         Never <code>null</code>.
+     */
+    @NonNull
+    public Consumer <ITelemetryGaugeMeasurement> getCallback ()
+    {
+      return m_aCallback;
+    }
+
+    /**
+     * Invoke the underlying callback now. Works irrespective of {@link #isClosed()}, so a test can
+     * still inspect the wiring of a closed gauge.
+     *
+     * @return All values the callback recorded, in record order. The instrument name of each value
+     *         is the name of this gauge. Never <code>null</code>; may be empty.
+     */
+    @NonNull
+    @ReturnsMutableCopy
+    public ICommonsList <CapturedMeasurement> getAllValues ()
+    {
+      final ICommonsList <CapturedMeasurement> ret = new CommonsArrayList <> ();
+      m_aCallback.accept ( (nValue, aAttributes) -> ret.add (new CapturedMeasurement (m_sName, nValue, aAttributes)));
+      return ret;
+    }
+
+    /**
+     * @return <code>true</code> if {@link #close()} was called.
+     */
+    public boolean isClosed ()
+    {
+      return m_bClosed;
+    }
+
+    @Override
+    public String toString ()
+    {
+      return new ToStringGenerator (this).append ("Name", m_sName)
+                                         .append ("Callback", m_aCallback)
+                                         .append ("Closed", m_bClosed)
+                                         .getToString ();
+    }
+  }
+
   private final SimpleReadWriteLock m_aRWLock = new SimpleReadWriteLock ();
   private final ICommonsList <CapturedSpan> m_aSpans = new CommonsArrayList <> ();
   private final ICommonsList <CapturedMeasurement> m_aMeasurements = new CommonsArrayList <> ();
   private final ICommonsOrderedMap <String, AtomicLong> m_aCounters = new CommonsLinkedHashMap <> ();
   private final ICommonsOrderedMap <String, ICommonsList <Double>> m_aHistograms = new CommonsLinkedHashMap <> ();
   private final ICommonsOrderedMap <String, CapturedGauge> m_aGauges = new CommonsLinkedHashMap <> ();
+  private final ICommonsOrderedMap <String, CapturedCallbackGauge> m_aCallbackGauges = new CommonsLinkedHashMap <> ();
 
   private void _recordMeasurement (@NonNull final String sInstrumentName,
                                    final double dValue,
@@ -657,6 +739,17 @@ public final class CapturingTelemetry implements ITelemetryTracerSPI, ITelemetry
   {
     final CapturedGauge aGauge = new CapturedGauge (sName, aSupplier);
     m_aRWLock.writeLocked (() -> m_aGauges.put (sName, aGauge));
+    return aGauge;
+  }
+
+  @NonNull
+  public ITelemetryGauge createGaugeWithCallback (@NonNull final String sName,
+                                                  @Nullable final String sDescription,
+                                                  @Nullable final String sUnit,
+                                                  @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
+  {
+    final CapturedCallbackGauge aGauge = new CapturedCallbackGauge (sName, aCallback);
+    m_aRWLock.writeLocked (() -> m_aCallbackGauges.put (sName, aGauge));
     return aGauge;
   }
 
@@ -845,13 +938,42 @@ public final class CapturingTelemetry implements ITelemetryTracerSPI, ITelemetry
   }
 
   /**
+   * @param sName
+   *        The instrument name. Never <code>null</code>.
+   * @return The gauge with a callback registered under that name, or <code>null</code> if no such
+   *         gauge was ever created.
+   * @since 1.1.3
+   */
+  @Nullable
+  public CapturedCallbackGauge getCallbackGauge (@NonNull final String sName)
+  {
+    return m_aRWLock.readLockedGet (() -> m_aCallbackGauges.get (sName));
+  }
+
+  /**
+   * @param sName
+   *        The instrument name. Never <code>null</code>.
+   * @return All values the callback of the gauge with that name records now, in record order. Never
+   *         <code>null</code>; empty if no such gauge was ever created.
+   * @since 1.1.3
+   */
+  @NonNull
+  @ReturnsMutableCopy
+  public ICommonsList <CapturedMeasurement> getCallbackGaugeValues (@NonNull final String sName)
+  {
+    final CapturedCallbackGauge aGauge = getCallbackGauge (sName);
+    return aGauge == null ? new CommonsArrayList <> () : aGauge.getAllValues ();
+  }
+
+  /**
    * Drop all captured spans and measurements, and reset all counters to zero and all histograms to
    * empty. Convenient between the test methods of a single JUnit class.
    * <p>
    * Instrument <em>registrations</em> are deliberately kept, and the existing aggregate objects are
    * reset in place rather than discarded: production code typically resolves its instruments once
    * in a static initializer, so an instrument handed out before the reset keeps writing to the very
-   * object this method clears. Gauge registrations are kept for the same reason.
+   * object this method clears. Gauge registrations, including those with a callback, are kept for
+   * the same reason.
    */
   public void reset ()
   {
@@ -873,6 +995,7 @@ public final class CapturingTelemetry implements ITelemetryTracerSPI, ITelemetry
                                        .append ("Counters", m_aCounters)
                                        .append ("Histograms", m_aHistograms)
                                        .append ("Gauges", m_aGauges)
+                                       .append ("CallbackGauges", m_aCallbackGauges)
                                        .getToString ();
   }
 }

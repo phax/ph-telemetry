@@ -16,6 +16,7 @@
  */
 package com.helger.telemetry.otel;
 
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.jspecify.annotations.NonNull;
@@ -23,9 +24,11 @@ import org.jspecify.annotations.Nullable;
 
 import com.helger.telemetry.ITelemetryCounter;
 import com.helger.telemetry.ITelemetryGauge;
+import com.helger.telemetry.ITelemetryGaugeMeasurement;
 import com.helger.telemetry.ITelemetryHistogram;
 import com.helger.telemetry.ITelemetryMeterSPI;
 import com.helger.telemetry.ITelemetryUpDownCounter;
+import com.helger.telemetry.TelemetryAttributes;
 
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.metrics.DoubleHistogram;
@@ -36,6 +39,7 @@ import io.opentelemetry.api.metrics.LongUpDownCounter;
 import io.opentelemetry.api.metrics.LongUpDownCounterBuilder;
 import io.opentelemetry.api.metrics.Meter;
 import io.opentelemetry.api.metrics.MeterBuilder;
+import io.opentelemetry.api.metrics.ObservableLongMeasurement;
 import io.opentelemetry.api.metrics.ObservableLongGauge;
 
 /**
@@ -128,6 +132,16 @@ public class OtelTelemetryMeterSPI implements ITelemetryMeterSPI
     return aRet;
   }
 
+  private static void _record (@NonNull final ObservableLongMeasurement aMeasurement,
+                               final long nValue,
+                               @NonNull final TelemetryAttributes aAttributes)
+  {
+    if (aAttributes.isEmpty ())
+      aMeasurement.record (nValue);
+    else
+      aMeasurement.record (nValue, OtelAttributesConverter.toOtelAttributes (aAttributes));
+  }
+
   @NonNull
   public ITelemetryCounter createCounter (@NonNull final String sName,
                                           @Nullable final String sDescription,
@@ -182,6 +196,24 @@ public class OtelTelemetryMeterSPI implements ITelemetryMeterSPI
     if (sUnit != null)
       aBuilder = aBuilder.setUnit (sUnit);
     final ObservableLongGauge aGauge = aBuilder.buildWithCallback (m -> m.record (aSupplier.getAsLong ()));
+    return new OtelTelemetryGauge (aGauge);
+  }
+
+  @NonNull
+  public ITelemetryGauge createGaugeWithCallback (@NonNull final String sName,
+                                                  @Nullable final String sDescription,
+                                                  @Nullable final String sUnit,
+                                                  @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
+  {
+    var aBuilder = _meter ().gaugeBuilder (sName).ofLongs ();
+    if (sDescription != null)
+      aBuilder = aBuilder.setDescription (sDescription);
+    if (sUnit != null)
+      aBuilder = aBuilder.setUnit (sUnit);
+    final ObservableLongGauge aGauge = aBuilder.buildWithCallback (m -> aCallback.accept ( (nValue,
+                                                                                            aAttributes) -> _record (m,
+                                                                                                                     nValue,
+                                                                                                                     aAttributes)));
     return new OtelTelemetryGauge (aGauge);
   }
 }

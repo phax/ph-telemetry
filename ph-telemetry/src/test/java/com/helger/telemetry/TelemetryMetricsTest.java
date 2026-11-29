@@ -64,6 +64,14 @@ public final class TelemetryMetricsTest
     {
       assertNotNull (aGauge);
     }
+
+    try (final ITelemetryGauge aGauge = TelemetryMetrics.gaugeWithCallback ("test.cbgauge",
+                                                                            "desc",
+                                                                            "1",
+                                                                            m -> m.record (42L)))
+    {
+      assertNotNull (aGauge);
+    }
   }
 
   @Test
@@ -94,6 +102,21 @@ public final class TelemetryMetricsTest
     assertNotNull (aGauge);
     assertNotNull (aRecorder.m_aGaugeSupplier);
     assertEquals (99L, aRecorder.m_aGaugeSupplier.getAsLong ());
+  }
+
+  @Test
+  public void testGaugeWithCallbackDefaultIsNoOp ()
+  {
+    // RecordingMeter does not override the default method
+    final RecordingMeter aRecorder = new RecordingMeter ();
+    TelemetryMetrics.install (aRecorder);
+
+    final AtomicLong aCalls = new AtomicLong (0);
+    try (final ITelemetryGauge aGauge = TelemetryMetrics.gaugeWithCallback ("g", null, null, m -> aCalls.incrementAndGet ()))
+    {
+      assertSame (TelemetryMetrics.NoOpTelemetryGauge.INSTANCE, aGauge);
+    }
+    assertEquals (0, aCalls.get ());
   }
 
   private static final class RecordingMeter implements ITelemetryMeterSPI

@@ -18,6 +18,7 @@ package com.helger.telemetry;
 
 import java.util.Iterator;
 import java.util.ServiceLoader;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.jspecify.annotations.NonNull;
@@ -174,6 +175,38 @@ public final class TelemetryMetrics
     return _resolveMeter ().createGauge (sName, sDescription, sUnit, aSupplier);
   }
 
+  /**
+   * Create an observable gauge that invokes the callback at the backend's native cadence. The
+   * callback may record several values per observation, each with its own attributes:
+   *
+   * <pre>
+   * TelemetryMetrics.gaugeWithCallback ("registry.size", "Registry entries", "{entry}", aMeasurement -&gt; {
+   *   aMeasurement.record (nBuiltin, TelemetryAttributes.builder ().put ("source", "builtin").build ());
+   *   aMeasurement.record (nExternal, TelemetryAttributes.builder ().put ("source", "external").build ());
+   * });
+   * </pre>
+   *
+   * @param sName
+   *        The instrument name. Never <code>null</code>.
+   * @param sDescription
+   *        Human-readable description. May be <code>null</code>.
+   * @param sUnit
+   *        Unit of measure. May be <code>null</code>.
+   * @param aCallback
+   *        The callback recording the values. Invoked from a backend thread; must be cheap and
+   *        thread-safe. Never <code>null</code>.
+   * @return The gauge handle — close it to stop observation. Never <code>null</code>.
+   * @since 1.1.3
+   */
+  @NonNull
+  public static ITelemetryGauge gaugeWithCallback (@NonNull final String sName,
+                                                   @Nullable final String sDescription,
+                                                   @Nullable final String sUnit,
+                                                   @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
+  {
+    return _resolveMeter ().createGaugeWithCallback (sName, sDescription, sUnit, aCallback);
+  }
+
   // === No-op fallback ===
 
   public static final class NoOpTelemetryMeter implements ITelemetryMeterSPI
@@ -212,6 +245,15 @@ public final class TelemetryMetrics
                                         @Nullable final String sDescription,
                                         @Nullable final String sUnit,
                                         @NonNull final LongSupplier aSupplier)
+    {
+      return NoOpTelemetryGauge.INSTANCE;
+    }
+
+    @NonNull
+    public ITelemetryGauge createGaugeWithCallback (@NonNull final String sName,
+                                                    @Nullable final String sDescription,
+                                                    @Nullable final String sUnit,
+                                                    @NonNull final Consumer <ITelemetryGaugeMeasurement> aCallback)
     {
       return NoOpTelemetryGauge.INSTANCE;
     }
