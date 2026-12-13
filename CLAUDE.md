@@ -21,6 +21,8 @@ mvn test -pl ph-telemetry -Dtest=TelemetryTest
 mvn test -pl ph-telemetry -Dtest=TelemetryTest#testNoOpFallback
 ```
 
+The library version is available at runtime via `com.helger.telemetry.CTelemetryVersion.BUILD_VERSION` (and `BUILD_TIMESTAMP`), read via ph-commons `BuildVersionInfo.readFromClassPath` from `ph-telemetry/src/main/resources/ph-telemetry-version.properties`, which Maven fills with `${project.version}` and `${maven.build.timestamp}`; `ph-telemetry/pom.xml` filters `*.properties` resources only - do not add other `.properties` files there containing `${...}` that must stay literal.
+
 ## Project Overview
 
 ph-telemetry is a small three-module Java library (plus the `ph-telemetry-bom` Bill of Materials) (Java 17+, built with Java 21). Parent POM: `com.helger:parent-pom`. Provides a vendor-neutral telemetry abstraction (tracing + metrics) with pluggable OpenTelemetry and Java Flight Recorder bindings. Was previously shipped as `com.helger.commons:ph-telemetry` inside `ph-commons`; that module is now `@Deprecated(forRemoval = true)`.

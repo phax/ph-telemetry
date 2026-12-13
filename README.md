@@ -285,6 +285,10 @@ Tests can install a custom recording SPI without needing an SDK:
 
 # News and noteworthy
 
+v1.1.4 - work in progress
+* Requires at least ph-commons 12.9.2
+* Added the new class `CTelemetryVersion` in `ph-telemetry` with the constants `BUILD_VERSION` and `BUILD_TIMESTAMP`, read from the build-time generated `ph-telemetry-version.properties`
+
 v1.1.3 - 2026-11-29
 * Added `TelemetryMetrics.gaugeWithCallback (...)` and `ITelemetryMeterSPI.createGaugeWithCallback (...)` for observable gauges that record several values with different attributes per observation, via the new `ITelemetryGaugeMeasurement`.
   The SPI method is a `default` method returning a no-op gauge, so existing SPI implementations stay source compatible; all implementations of this project override it (no-op, `CompositeTelemetryMeterSPI`, `OtelTelemetryMeterSPI`, `JfrTelemetryMeterSPI` and `CapturingTelemetry`).
