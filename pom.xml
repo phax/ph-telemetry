@@ -63,7 +63,7 @@
   </developers>
 
   <properties>
-    <ph-commons.version>12.9.3</ph-commons.version>
+    <ph-commons.version>12.9.4</ph-commons.version>
     <opentelemetry.version>1.69.1</opentelemetry.version>
   </properties>
 
